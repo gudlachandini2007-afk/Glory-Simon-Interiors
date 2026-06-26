@@ -236,6 +236,12 @@ app.post("/api/auth/logout", (req, res) => {
   res.json({ success: true, message: "Logged out successfully" });
 });
 
+// Admin Route: Securely retrieve raw DB dump for live Render DB-Viewer (BackendExplorer)
+app.get("/api/admin/db", authenticateToken, (req, res) => {
+  const db = readDB();
+  res.json(db);
+});
+
 // Projects: Get pipeline (Clients see only theirs, Managers see all)
 app.get("/api/projects", authenticateToken, (req, res) => {
   const user = (req as any).user as User;

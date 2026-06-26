@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   X, Sparkles, Terminal, Database, Server, Cpu, Cloud, 
   HelpCircle, Copy, Check, ChevronRight, Play, FileCode,
-  ArrowRight, Shield, RefreshCw, Layers
+  ArrowRight, Shield, RefreshCw, Layers, Search, User as UserIcon, FolderOpen, Calendar, AlertTriangle, Bell, ClipboardList
 } from 'lucide-react';
 
 interface BackendExplorerProps {
@@ -24,23 +24,44 @@ export default function BackendExplorer({ isOpen, onClose, userRole }: BackendEx
   const [dbLoading, setDbLoading] = useState(false);
   const [apiSimulationResult, setApiSimulationResult] = useState<any>(null);
   const [simulating, setSimulating] = useState(false);
+  
+  // Real DB state and interactions
+  const [dbData, setDbData] = useState<any>(null);
+  const [dbError, setDbError] = useState<string | null>(null);
+  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Fetch db size stats
+  // Fetch actual db file state from live Node backend
   const fetchDbStats = async () => {
     setDbLoading(true);
+    setDbError(null);
     try {
-      const res = await fetch('/api/projects');
-      const projects = res.ok ? await res.json() : [];
-      
-      // Simulate/approximate database record count securely
-      setDbStats({
-        users: 5, // typical demo seed count
-        projects: projects.length || 3,
-        notifications: 12,
-        logs: 18
+      const cachedToken = localStorage.getItem('gs_session_token');
+      if (!cachedToken) {
+        setDbError("You must be logged in to view the live database. Please log in first.");
+        setDbLoading(false);
+        return;
+      }
+
+      const res = await fetch('/api/admin/db', {
+        headers: { 'Authorization': `Bearer ${cachedToken}` }
       });
+      if (res.ok) {
+        const data = await res.json();
+        setDbData(data);
+        setDbStats({
+          users: data.users?.length || 0,
+          projects: data.projects?.length || 0,
+          notifications: data.notifications?.length || 0,
+          logs: data.auditLogs?.length || 0
+        });
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setDbError(errData.error || "Failed to fetch live database. Please log in as manager or client.");
+      }
     } catch (e) {
-      console.error(e);
+      console.error("DB stats fetch failed:", e);
+      setDbError("Network error. Make sure your server is active and you are logged in.");
     } finally {
       setDbLoading(false);
     }
@@ -469,43 +490,367 @@ app.post("/api/ai/compile-claim", async (req, res) => {
               <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-2xl flex items-start gap-3">
                 <Database className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="text-xs font-bold text-emerald-900">Persisted JSON Database Engine</h4>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-xs font-bold text-emerald-900">Live Render DB-Viewer (db.json)</h4>
+                    <span className="text-[9px] bg-emerald-600/10 text-emerald-700 font-bold px-1.5 py-0.5 rounded-md border border-emerald-500/20">
+                      Live Connection
+                    </span>
+                  </div>
                   <p className="text-xs text-emerald-700 leading-relaxed mt-1">
-                    Your portal uses a local filesystem JSON server via <strong>`db.json`</strong>. All operations on pipelines, client profiles, defect snags, and audit trails perform atomic read/write transactions directly through Node fs sync modules inside <code>/server/db.ts</code>.
+                    Your portal uses a local filesystem JSON database via <strong>`db.json`</strong>. Below is a real-time, live view of your database contents directly from your running container disk!
                   </p>
                 </div>
               </div>
 
-              {/* Data counters */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-4 border rounded-2xl bg-slate-50/50 text-center space-y-1">
-                  <span className="text-slate-450 text-[10px] font-bold uppercase tracking-wider block">Total Users</span>
-                  <p className="text-xl sm:text-2xl font-black text-slate-850">
-                    {dbLoading ? "..." : dbStats.users}
+              {dbError ? (
+                <div className="p-5 border border-red-150 bg-red-50 rounded-2xl space-y-3">
+                  <div className="flex items-center gap-2 text-red-700">
+                    <AlertTriangle className="w-5 h-5 shrink-0" />
+                    <h5 className="font-bold text-xs sm:text-sm">Database Access Restricted</h5>
+                  </div>
+                  <p className="text-xs text-red-650 leading-relaxed">
+                    {dbError}
                   </p>
+                  <div className="pt-1">
+                    <p className="text-[11px] text-slate-500">
+                      💡 <strong>How to fix:</strong> Log into the client or manager portal on the login screen first, then open this explorer to inspect your live database securely!
+                    </p>
+                  </div>
                 </div>
-                <div className="p-4 border rounded-2xl bg-slate-50/50 text-center space-y-1">
-                  <span className="text-slate-450 text-[10px] font-bold uppercase tracking-wider block">Projects</span>
-                  <p className="text-xl sm:text-2xl font-black text-slate-850">
-                    {dbLoading ? "..." : dbStats.projects}
-                  </p>
+              ) : (
+                <div className="space-y-5">
+                  {/* Connection Header & Refresh */}
+                  <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase tracking-wider">
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                      Connected to Server disk filesystem
+                    </span>
+                    <button
+                      onClick={fetchDbStats}
+                      disabled={dbLoading}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer transition active:scale-95 disabled:opacity-50"
+                      title="Fetch latest data from db.json file"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${dbLoading ? 'animate-spin' : ''}`} />
+                      <span>Sync Live DB</span>
+                    </button>
+                  </div>
+
+                  {/* Data counters */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <button 
+                      onClick={() => setExpandedCategory(expandedCategory === 'users' ? null : 'users')}
+                      className={`p-4 border rounded-2xl text-center space-y-1 transition hover:border-slate-350 cursor-pointer ${
+                        expandedCategory === 'users' ? 'bg-blue-50 border-blue-300 ring-2 ring-blue-500/10' : 'bg-slate-50/50'
+                      }`}
+                    >
+                      <span className="text-slate-450 text-[10px] font-bold uppercase tracking-wider block">Users</span>
+                      <p className="text-xl sm:text-2xl font-black text-slate-850">
+                        {dbLoading ? "..." : dbStats.users}
+                      </p>
+                      <span className="text-[9px] text-slate-400 font-medium block">Click to view</span>
+                    </button>
+                    <button 
+                      onClick={() => setExpandedCategory(expandedCategory === 'projects' ? null : 'projects')}
+                      className={`p-4 border rounded-2xl text-center space-y-1 transition hover:border-slate-350 cursor-pointer ${
+                        expandedCategory === 'projects' ? 'bg-blue-50 border-blue-300 ring-2 ring-blue-500/10' : 'bg-slate-50/50'
+                      }`}
+                    >
+                      <span className="text-slate-450 text-[10px] font-bold uppercase tracking-wider block">Projects</span>
+                      <p className="text-xl sm:text-2xl font-black text-slate-850">
+                        {dbLoading ? "..." : dbStats.projects}
+                      </p>
+                      <span className="text-[9px] text-slate-400 font-medium block">Click to view</span>
+                    </button>
+                    <button 
+                      onClick={() => setExpandedCategory(expandedCategory === 'notifications' ? null : 'notifications')}
+                      className={`p-4 border rounded-2xl text-center space-y-1 transition hover:border-slate-350 cursor-pointer ${
+                        expandedCategory === 'notifications' ? 'bg-blue-50 border-blue-300 ring-2 ring-blue-500/10' : 'bg-slate-50/50'
+                      }`}
+                    >
+                      <span className="text-slate-450 text-[10px] font-bold uppercase tracking-wider block">Notifs</span>
+                      <p className="text-xl sm:text-2xl font-black text-slate-850">
+                        {dbLoading ? "..." : dbStats.notifications}
+                      </p>
+                      <span className="text-[9px] text-slate-400 font-medium block">Click to view</span>
+                    </button>
+                    <button 
+                      onClick={() => setExpandedCategory(expandedCategory === 'logs' ? null : 'logs')}
+                      className={`p-4 border rounded-2xl text-center space-y-1 transition hover:border-slate-350 cursor-pointer ${
+                        expandedCategory === 'logs' ? 'bg-blue-50 border-blue-300 ring-2 ring-blue-500/10' : 'bg-slate-50/50'
+                      }`}
+                    >
+                      <span className="text-slate-450 text-[10px] font-bold uppercase tracking-wider block">Audit Logs</span>
+                      <p className="text-xl sm:text-2xl font-black text-slate-850">
+                        {dbLoading ? "..." : dbStats.logs}
+                      </p>
+                      <span className="text-[9px] text-slate-400 font-medium block">Click to view</span>
+                    </button>
+                  </div>
+
+                  {/* Search bar for filtered explorer */}
+                  <div className="relative">
+                    <Search className="absolute left-3.5 top-2.5 h-4 w-4 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Search live records by user, project, description, status..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full pl-10 pr-4 py-2 bg-slate-50 hover:bg-slate-100/75 focus:bg-white text-xs font-semibold text-slate-800 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+                    />
+                  </div>
+
+                  {/* Category View Panel */}
+                  <div className="space-y-3">
+                    
+                    {/* CATEGORY 1: USERS */}
+                    {(!expandedCategory || expandedCategory === 'users') && dbData?.users && (
+                      <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+                        <button 
+                          onClick={() => setExpandedCategory(expandedCategory === 'users' ? null : 'users')}
+                          className="w-full p-4 bg-slate-50 hover:bg-slate-100/75 border-b border-slate-150 flex items-center justify-between text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2">
+                            <UserIcon className="w-4 h-4 text-slate-500" />
+                            <span className="text-xs font-extrabold tracking-tight text-slate-800 uppercase">👤 Users Table ({dbData.users.length})</span>
+                          </div>
+                          <span className="text-[10px] text-slate-450 font-bold">{expandedCategory === 'users' ? 'Collapse' : 'Expand'}</span>
+                        </button>
+                        
+                        {expandedCategory === 'users' && (
+                          <div className="p-4 overflow-x-auto max-h-[300px]">
+                            <table className="w-full text-left border-collapse text-[11px]">
+                              <thead>
+                                <tr className="border-b border-slate-150 text-slate-400 font-bold uppercase text-[9px]">
+                                  <th className="pb-2">Name</th>
+                                  <th className="pb-2">Email</th>
+                                  <th className="pb-2">Role</th>
+                                  <th className="pb-2">Phone</th>
+                                  <th className="pb-2">Location</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 font-medium">
+                                {dbData.users
+                                  .filter((u: any) => 
+                                    !searchQuery || 
+                                    u.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                    u.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                    u.role?.toLowerCase().includes(searchQuery.toLowerCase())
+                                  )
+                                  .map((u: any, idx: number) => (
+                                    <tr key={u.id || idx} className="hover:bg-slate-50/50">
+                                      <td className="py-2.5 font-bold text-slate-800">{u.name}</td>
+                                      <td className="py-2.5 text-slate-600 font-mono text-[10px]">{u.email}</td>
+                                      <td className="py-2.5">
+                                        <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase ${
+                                          u.role === 'manager' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
+                                        }`}>
+                                          {u.role}
+                                        </span>
+                                      </td>
+                                      <td className="py-2.5 text-slate-500">{u.phone || 'N/A'}</td>
+                                      <td className="py-2.5 text-slate-500 truncate max-w-[120px]" title={u.location}>{u.location || 'N/A'}</td>
+                                    </tr>
+                                  ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* CATEGORY 2: PROJECTS */}
+                    {(!expandedCategory || expandedCategory === 'projects') && dbData?.projects && (
+                      <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+                        <button 
+                          onClick={() => setExpandedCategory(expandedCategory === 'projects' ? null : 'projects')}
+                          className="w-full p-4 bg-slate-50 hover:bg-slate-100/75 border-b border-slate-150 flex items-center justify-between text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2">
+                            <FolderOpen className="w-4 h-4 text-slate-500" />
+                            <span className="text-xs font-extrabold tracking-tight text-slate-800 uppercase">📂 Projects Table ({dbData.projects.length})</span>
+                          </div>
+                          <span className="text-[10px] text-slate-450 font-bold">{expandedCategory === 'projects' ? 'Collapse' : 'Expand'}</span>
+                        </button>
+                        
+                        {expandedCategory === 'projects' && (
+                          <div className="p-4 overflow-x-auto max-h-[300px]">
+                            <table className="w-full text-left border-collapse text-[11px]">
+                              <thead>
+                                <tr className="border-b border-slate-150 text-slate-400 font-bold uppercase text-[9px]">
+                                  <th className="pb-2">Project Name</th>
+                                  <th className="pb-2">Client</th>
+                                  <th className="pb-2">Status</th>
+                                  <th className="pb-2 text-right">Total Amount</th>
+                                  <th className="pb-2 text-right">Retention (Held)</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 font-medium">
+                                {dbData.projects
+                                  .filter((p: any) => 
+                                    !searchQuery || 
+                                    p.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                    p.clientName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                    p.status?.toLowerCase().includes(searchQuery.toLowerCase())
+                                  )
+                                  .map((p: any, idx: number) => (
+                                    <tr key={p.id || idx} className="hover:bg-slate-50/50">
+                                      <td className="py-2.5 font-bold text-slate-800">
+                                        <div>{p.name}</div>
+                                        <div className="text-[9px] text-slate-400 font-semibold">{p.location}</div>
+                                      </td>
+                                      <td className="py-2.5 text-slate-600">{p.clientName}</td>
+                                      <td className="py-2.5">
+                                        <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-slate-100 text-slate-700">
+                                          {p.status}
+                                        </span>
+                                      </td>
+                                      <td className="py-2.5 text-right font-mono text-slate-800">₹{p.totalAmount?.toLocaleString()}</td>
+                                      <td className="py-2.5 text-right font-mono text-amber-700">
+                                        ₹{p.retentionAmount?.toLocaleString()} ({p.retentionPercentage}%)
+                                      </td>
+                                    </tr>
+                                  ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* CATEGORY 3: NOTIFICATIONS */}
+                    {(!expandedCategory || expandedCategory === 'notifications') && dbData?.notifications && (
+                      <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+                        <button 
+                          onClick={() => setExpandedCategory(expandedCategory === 'notifications' ? null : 'notifications')}
+                          className="w-full p-4 bg-slate-50 hover:bg-slate-100/75 border-b border-slate-150 flex items-center justify-between text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Bell className="w-4 h-4 text-slate-500" />
+                            <span className="text-xs font-extrabold tracking-tight text-slate-800 uppercase">🔔 Notifications Table ({dbData.notifications.length})</span>
+                          </div>
+                          <span className="text-[10px] text-slate-450 font-bold">{expandedCategory === 'notifications' ? 'Collapse' : 'Expand'}</span>
+                        </button>
+                        
+                        {expandedCategory === 'notifications' && (
+                          <div className="p-4 overflow-y-auto max-h-[250px] space-y-2.5">
+                            {dbData.notifications
+                              .filter((n: any) => 
+                                !searchQuery || 
+                                n.message?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                n.projectName?.toLowerCase().includes(searchQuery.toLowerCase())
+                              )
+                              .map((n: any, idx: number) => (
+                                <div key={n.id || idx} className="p-2.5 rounded-xl border border-slate-100 text-[11px] bg-slate-50/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-1.5 font-medium">
+                                  <div className="space-y-0.5">
+                                    <div className="font-bold text-slate-750 flex items-center gap-1">
+                                      <span className="text-blue-600">[{n.projectName || 'System'}]</span>
+                                      <span className="text-slate-500">{n.message}</span>
+                                    </div>
+                                    <div className="text-[9px] text-slate-400 font-mono">{new Date(n.createdAt).toLocaleString()}</div>
+                                  </div>
+                                  <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold shrink-0 ${
+                                    n.read ? 'bg-slate-100 text-slate-500' : 'bg-rose-100 text-rose-700'
+                                  }`}>
+                                    {n.read ? 'Read' : 'Unread'}
+                                  </span>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* CATEGORY 4: AUDIT LOGS */}
+                    {(!expandedCategory || expandedCategory === 'logs') && dbData?.auditLogs && (
+                      <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+                        <button 
+                          onClick={() => setExpandedCategory(expandedCategory === 'logs' ? null : 'logs')}
+                          className="w-full p-4 bg-slate-50 hover:bg-slate-100/75 border-b border-slate-150 flex items-center justify-between text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2">
+                            <ClipboardList className="w-4 h-4 text-slate-500" />
+                            <span className="text-xs font-extrabold tracking-tight text-slate-800 uppercase">📝 Audit & Activity Logs Table ({dbData.auditLogs.length})</span>
+                          </div>
+                          <span className="text-[10px] text-slate-450 font-bold">{expandedCategory === 'logs' ? 'Collapse' : 'Expand'}</span>
+                        </button>
+                        
+                        {expandedCategory === 'logs' && (
+                          <div className="p-4 overflow-y-auto max-h-[300px] space-y-2">
+                            {dbData.auditLogs
+                              .filter((l: any) => 
+                                !searchQuery || 
+                                l.userName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                l.action?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                l.details?.toLowerCase().includes(searchQuery.toLowerCase())
+                              )
+                              .map((l: any, idx: number) => (
+                                <div key={l.id || idx} className="p-3 bg-slate-900 text-slate-200 rounded-xl border border-slate-950 font-mono text-[10.5px] space-y-1">
+                                  <div className="flex items-center justify-between text-[9px] text-slate-450">
+                                    <span className="font-bold flex items-center gap-1">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                                      {l.userName} ({l.userRole})
+                                    </span>
+                                    <span>{new Date(l.timestamp).toLocaleString()}</span>
+                                  </div>
+                                  <div className="font-bold text-emerald-400">{l.action}</div>
+                                  <div className="text-slate-350 text-[10px]">{l.details}</div>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* CATEGORY 5: RAW DB */}
+                    {dbData && (
+                      <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+                        <button 
+                          onClick={() => setExpandedCategory(expandedCategory === 'raw' ? null : 'raw')}
+                          className="w-full p-4 bg-slate-50 hover:bg-slate-100/75 border-b border-slate-150 flex items-center justify-between text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2">
+                            <FileCode className="w-4 h-4 text-slate-500" />
+                            <span className="text-xs font-extrabold tracking-tight text-slate-800 uppercase">📄 View Full db.json File</span>
+                          </div>
+                          <span className="text-[10px] text-slate-450 font-bold">{expandedCategory === 'raw' ? 'Collapse' : 'Expand'}</span>
+                        </button>
+                        
+                        {expandedCategory === 'raw' && (
+                          <div className="p-4 space-y-3">
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-slate-400 font-bold">RAW JSON STRUCTURE</span>
+                              <button
+                                onClick={() => handleCopy(JSON.stringify(dbData, null, 2), 'raw_json')}
+                                className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg cursor-pointer transition text-[11px]"
+                              >
+                                {copiedText === 'raw_json' ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span className="text-emerald-600">Copied!</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>Copy JSON</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <pre className="p-3 bg-slate-900 text-slate-200 rounded-xl font-mono text-[10px] overflow-x-auto max-h-[350px] border border-slate-850 shadow-inner">
+                              {JSON.stringify(dbData, null, 2)}
+                            </pre>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                  </div>
                 </div>
-                <div className="p-4 border rounded-2xl bg-slate-50/50 text-center space-y-1">
-                  <span className="text-slate-450 text-[10px] font-bold uppercase tracking-wider block">Notifications</span>
-                  <p className="text-xl sm:text-2xl font-black text-slate-850">
-                    {dbLoading ? "..." : dbStats.notifications}
-                  </p>
-                </div>
-                <div className="p-4 border rounded-2xl bg-slate-50/50 text-center space-y-1">
-                  <span className="text-slate-450 text-[10px] font-bold uppercase tracking-wider block">Audit Logs</span>
-                  <p className="text-xl sm:text-2xl font-black text-slate-850">
-                    {dbLoading ? "..." : dbStats.logs}
-                  </p>
-                </div>
-              </div>
+              )}
 
               {/* DB architecture diagram */}
-              <div className="p-4 border rounded-2xl space-y-3 bg-white shadow-xs">
+              <div className="p-4 border border-slate-150 rounded-2xl space-y-3 bg-white shadow-xs">
                 <h5 className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
                   <Layers className="w-4 h-4 text-blue-600" /> Database Read/Write Lifecycle
                 </h5>
@@ -528,28 +873,10 @@ app.post("/api/ai/compile-claim", async (req, res) => {
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed mt-2 text-center">
-                    Render ephemeral storage restarts local changes unless integrated with persistent databases. However, it is fully sufficient for design demonstrations and prototype reviews!
+                    Render ephemeral storage restarts local changes unless integrated with persistent cloud databases. However, it is fully sufficient for design demonstrations and prototype reviews!
                   </p>
                 </div>
               </div>
-
-              {/* Db schema helper */}
-              <div className="space-y-1">
-                <div className="text-[10px] font-bold text-slate-400 uppercase">db.json schema preview</div>
-                <pre className="p-3.5 bg-slate-900 text-slate-300 rounded-xl font-mono text-[10px] overflow-x-auto max-h-[140px]">
-{`{
-  "users": [
-    { "id": "1", "name": "Glory Simon", "email": "glory@gmail.com", "role": "manager" }
-  ],
-  "projects": [
-    { "id": "proj_1", "name": "Ocean Boulevard Interior", "clientName": "Sarah Connor" }
-  ],
-  "notifications": [],
-  "auditLogs": []
-}`}
-                </pre>
-              </div>
-
             </div>
           )}
 
